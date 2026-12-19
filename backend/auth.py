@@ -1,4 +1,7 @@
+import re
+import secrets
 import time
+from uuid import UUID
 from urllib.parse import quote
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import RedirectResponse
@@ -47,11 +50,28 @@ async def login(data: Credentials, request: Request, response: Response):
             sec.issue(request, response, s)
             sec.audit_event("owner-password-approved")
             return {"verified": True}
-        if not factors:
-            sec.deny()
-        s.factor_id = factors[0]
+        enrollment = {}
+        if factors:
+            s.factor_id = factors[0]
+        else:
+            setup = sec.OWNER_SETUP_CODE
+            if (
+                len(setup) < 40
+                or not data.owner_setup_code
+                or not secrets.compare_digest(data.owner_setup_code.encode(), setup.encode())
+            ):
+                sec.deny()
+            sec.limit(("owner-enrollment", s.user_id), 3)
+            enrolled = await sec.supa(
+                "POST", "/auth/v1/factors", {"factor_type": "totp"}, s.access
+            )
+            s.factor_id = str(UUID(enrolled["id"]))
+            secret = enrolled["totp"]["secret"]
+            if not re.fullmatch(r"[A-Z2-7]{16,128}", secret):
+                sec.deny()
+            enrollment["authenticator_key"] = secret
         sec.issue(request, response, s)
-        return {"factor": factors[0]}
+        return {"factor": s.factor_id, **enrollment}
     sec.issue(request, response, s)
     return {}
 

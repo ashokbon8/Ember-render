@@ -110,6 +110,8 @@ function Auth({
     [notice, say] = useState("");
   const [factor, setFactor] = useState(""),
     [otp, setOtp] = useState("");
+  const [ownerSetupCode, setOwnerSetupCode] = useState("");
+  const [authenticatorKey, setAuthenticatorKey] = useState("");
   const signup = page === "register",
     reset = page === "recover",
     change = page === "new-password";
@@ -161,13 +163,24 @@ function Auth({
           : change
             ? "password"
             : "login";
-      const res = await api<{ factor?: string; verified?: boolean }>(
+      const res = await api<{
+        factor?: string;
+        verified?: boolean;
+        authenticator_key?: string;
+      }>(
         "auth/" + path,
         change
           ? { password: pw }
           : reset
             ? { email }
-            : { email, password: pw, owner: admin },
+            : {
+                email,
+                password: pw,
+                owner: admin,
+                ...(admin && ownerSetupCode
+                  ? { owner_setup_code: ownerSetupCode }
+                  : {}),
+              },
       );
       if (reset || signup) {
         say("If eligible, check your email for the next step.");
@@ -186,6 +199,8 @@ function Auth({
         }
         if (!res.factor) throw Error();
         setFactor(res.factor);
+        setAuthenticatorKey(res.authenticator_key || "");
+        setOwnerSetupCode("");
         setPw("");
         return;
       }
@@ -220,6 +235,16 @@ function Auth({
                   ? "Only the verified owner can continue."
                   : "Sign in to your student account"}
       </p>
+      {authenticatorKey && (
+        <div className="security-box">
+          <p>
+            In your authenticator app, add a time-based account named Ember and
+            enter this setup key. Then enter the six-digit code below.
+          </p>
+          <code style={{ overflowWrap: "anywhere" }}>{authenticatorKey}</code>
+          <p>Keep this setup key private.</p>
+        </div>
+      )}
       {factor ? (
         <label>
           Authenticator code
@@ -279,6 +304,21 @@ function Auth({
             </label>
           )}
         </>
+      )}
+      {admin && !factor && !locked && (
+        <details>
+          <summary>First-time owner setup</summary>
+          <label>
+            Owner setup code
+            <input
+              type="password"
+              maxLength={128}
+              autoComplete="off"
+              value={ownerSetupCode}
+              onChange={(event) => setOwnerSetupCode(event.target.value)}
+            />
+          </label>
+        </details>
       )}
       {!hosted && !admin && !reset && !signup && !change && (
         <a href="#/recover">Forgot password?</a>

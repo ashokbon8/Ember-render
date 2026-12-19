@@ -118,6 +118,34 @@ class Gateway(unittest.TestCase):
             self.client.cookies.set(sec.COOKIE, issued)
             self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
 
+    def test_first_owner_enrollment_requires_setup_code_and_grants_no_admin_session(self):
+        uid, email, factor = str(uuid4()), "owner@example.invalid", str(uuid4())
+        claims = dict(sub=uid, email=email, exp=time.time() + 900, aal="aal1")
+        user = dict(id=uid, email=email, email_confirmed_at="verified", factors=[])
+        password_login = dict(access_token="test", refresh_token="test", user=user)
+        setup_code = "test-bootstrap-code-for-owner-enrollment-only"
+        totp_key = "ABCDEFGHIJKLMNOP234567"
+
+        with (
+            patch.multiple(sec, UID=uid, EMAIL=email, ADMIN=True,
+                           OWNER_MODE="totp", OWNER_SETUP_CODE=setup_code),
+            patch.object(sec, "verify_access", return_value=(claims, user)),
+            patch.object(sec, "supa", side_effect=[
+                password_login, password_login,
+                {"id": factor, "totp": {"secret": totp_key}},
+            ]) as remote,
+        ):
+            data = dict(email=email, password="synthetic-only", owner=True)
+            self.assertEqual(self.post("auth/login", data).status_code, 403)
+            self.assertEqual(remote.call_count, 1)
+            res = self.post("auth/login", {**data, "owner_setup_code": setup_code})
+            self.assertEqual(res.json(), {"factor": factor, "authenticator_key": totp_key})
+            self.assertEqual(res.headers["cache-control"], "no-store")
+            remote.assert_awaited_with(
+                "POST", "/auth/v1/factors", {"factor_type": "totp"}, "test"
+            )
+            self.assertEqual(self.client.get("/api/admin/overview").status_code, 403)
+
     def test_password_owner(self):
         uid, email = str(uuid4()), "owner@example.invalid"
         claims = dict(

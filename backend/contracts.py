@@ -140,6 +140,7 @@ class Credentials(Contract):
     email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=254)
     password: str = Field(min_length=1, max_length=128, repr=False)
     owner: StrictBool = False
+    owner_setup_code: str | None = Field(default=None, max_length=128, repr=False)
 
 
 class Password(Contract):

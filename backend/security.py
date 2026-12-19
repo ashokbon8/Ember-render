@@ -31,6 +31,7 @@ try:
 except ValueError:
     bound_id = False
 OWNER_MODE = get("EMBER_OWNER_LOGIN", "totp")
+OWNER_SETUP_CODE = get("EMBER_OWNER_SETUP_CODE", "")
 ADMIN = bool(
     OWNER_MODE in ("password", "totp")
     and CLOUD
